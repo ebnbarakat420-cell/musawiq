@@ -154,7 +154,7 @@ async function boot(){
     /* اسم مختلف عشان دخول المسوق ميخرجش صاحب المحل من برنامجه */
     const fapp=app.initializeApp(CFG,"marketer");auth=A.getAuth(fapp);auth.languageCode="ar";db=F.initializeFirestore(fapp,{ignoreUndefinedProperties:true});
   }catch(_){view.innerHTML='<p>محتاج نت. وصّل وافتح تاني.</p>';return}
-  A.onAuthStateChanged(auth,u=>{me=u;stops.forEach(s=>s&&s());stops=[];mine=null;started=false;menu(false);if(u)loadDrafts();instBtn();if(u)watch();else gate()});
+  A.onAuthStateChanged(auth,u=>{me=u;stops.forEach(s=>s&&s());stops=[];mine=null;started=false;menu(false);instBtn();if(u)loadDrafts().then(()=>{if(me===u)watch()});else gate()});
 }
 const denied=()=>{view.innerHTML='<p>مش قادر أوصل للمحل. قول لصاحب المحل يتأكد إن المسوقين متفعلين.</p><button type="button" class="wide" data-re="1">جرب تاني</button>'};
 function watch(){
@@ -162,7 +162,7 @@ function watch(){
     mine=d.exists()?d.data():false;
     if(mine&&mine.ok&&!started){started=true;
       stops.push(F.onSnapshot(F.doc(db,"shops",shop,"catalog","list"),c=>{const x=c.exists()?c.data():{};catalog=x.items||[];shopName=x.shop||"";if(shopName)$("title").textContent=shopName;draw(true)},denied));
-      stops.push(F.onSnapshot(F.query(F.collection(db,"shops",shop,"orders"),F.where("by","==",me.uid)),q=>{orders=q.docs.map(o=>({id:o.id,...o.data()}));draw(true)},denied));
+      stops.push(F.onSnapshot(F.query(F.collection(db,"shops",shop,"orders"),F.where("by","==",me.uid)),q=>{const L=q.docs.map(o=>({id:o.id,...o.data()}));partIds=Object.fromEntries(L.filter(o=>o.parts).map(o=>[o.id,o.parts]));orders=joinParts(L);draw(true)},denied));
     }
     instBtn();draw();
   },denied));
@@ -204,6 +204,7 @@ function mapHere(){
   },e=>{mapBusy=false;mapNote=e.code===1?"لازم تسمح للبرنامج يعرف مكانك. دوس «السماح» لما يسألك":"مقدرتش أحدد مكانك. شغّل الـGPS وجرب تاني";mapShow()},{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
 }
 const field=(k,l,extra="")=>`<label>${l}<input data-f="${k}" value="${esc(form[k])}" ${extra}></label>`;
+const joinParts=L=>{const m=new Map(L.map(o=>[o.id,o]));return L.filter(o=>!o.part).map(o=>o.parts?.length?{...o,pics:[...(o.pics||[]),...o.parts.flatMap(id=>m.get(id)?.pics||[])]}:o)};
 const sec=(icon,title,body)=>`<section class="sec"><h3><span class="ic">${icon}</span>${title}</h3>${body}</section>`;
 const small=(k,ph,extra="",cls="")=>`<label class="${cls}"><input data-f="${k}" value="${esc(form[k])}" placeholder="${ph}" aria-label="${ph}" ${extra}></label>`;
 function newView(){
@@ -213,7 +214,7 @@ function newView(){
   +sec("🧺","اللي الزبون طلبه",`<div id="cart">${entries()}</div>`)
   +`<div class="sum" id="sum"></div><button type="button" class="wide" id="send">${editId?"✅ احفظ التعديل":"✅ أكد الطلب وابعته"}</button>${editId?"":`<button type="button" class="alt wide" id="keep">💾 سيبها مفتوحة وابدأ قايمة تانية</button>`}`;
 }
-let picking=false,editId="",editAt="";
+let picking=false,editId="",editAt="",partIds={};
 const nextN=()=>Math.max(0,...cart.map(l=>l.n||0),...pics.map(x=>x.n||0))+1;
 function itemCard(l,i,no){
   const it=catalog.find(x=>x.id===l.id);if(it){l.base=it.price;l.name=it.name}
@@ -237,17 +238,24 @@ const daysLeft=t=>Math.max(1,Math.ceil((t+WEEK-Date.now())/864e5));
 const dkey=()=>"qasr-mk-drafts:"+me.uid;
 const hasData=()=>editId||cart.length||pics.length||Object.values(form).some(v=>String(v).trim());
 const snapshot=()=>({since,editId,editAt,cart,pics,form:{...form}});
+/* IndexedDB بتشيل صور كتير، عكس localStorage */
+let dbp=null;
+const idb=(rw,fn)=>(dbp||=new Promise((ok,no)=>{const q=indexedDB.open("qasr-mk",1);q.onupgradeneeded=()=>q.result.createObjectStore("drafts");q.onsuccess=()=>ok(q.result);q.onerror=()=>{dbp=null;no(q.error)}}))
+  .then(d=>new Promise((ok,no)=>{const t=d.transaction("drafts",rw?"readwrite":"readonly"),r=fn(t.objectStore("drafts"));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)}));
 function save(){
   if(!me)return;
   if(hasData()){if(!since)since=Date.now()}else since=0;
-  try{localStorage.setItem(dkey(),JSON.stringify({cur:since?snapshot():null,list:drafts}))}catch(_){say("الموبايل مليان، القايمة متحفظتش. شيل صورة")}
+  const data={cur:since?snapshot():null,list:drafts},key=dkey();
+  idb(true,st=>st.put(data,key)).catch(()=>say("القايمة متحفظتش على الموبايل. أكد الطلب قبل ما تقفل"));
 }
 function open_(d){
   since=d?.since||0;editId=d?.editId||"";editAt=d?.editAt||"";picking=false;cart=d?.cart||[];pics=d?.pics||[];for(const k in form)form[k]=d?.form?.[k]||"";
   find="";mapNote="";mapMode=form.map?"done":"";
 }
-function loadDrafts(){
-  let x=null;try{x=JSON.parse(localStorage.getItem(dkey())||"null")}catch(_){}
+async function loadDrafts(){
+  const key=dkey();let x=null;
+  try{x=await idb(false,st=>st.get(key))}catch(_){}
+  if(!x)try{x=JSON.parse(localStorage.getItem(key)||"null");if(x){await idb(true,st=>st.put(x,key));localStorage.removeItem(key)}}catch(_){}
   const live=d=>d&&d.since+WEEK>Date.now(),all=[x?.cur,...(x?.list||[])].filter(Boolean);
   drafts=(x?.list||[]).filter(live);open_(live(x?.cur)?x.cur:null);
   if(all.some(d=>!live(d))){save();say("فيه قايمة عدى عليها أسبوع واتقفلت")}
@@ -274,23 +282,23 @@ function editOrder(id){
   tab="new";save();draw();scrollTo(0,0);
 }
 async function removeOrder(id){
-  try{await F.deleteDoc(F.doc(db,"shops",shop,"orders",id));
+  try{const parts=partIds[id]||[];await F.deleteDoc(F.doc(db,"shops",shop,"orders",id));
+    for(const p of parts)F.deleteDoc(F.doc(db,"shops",shop,"orders",p)).catch(()=>{});
     if(editId===id)open_(null);drafts=drafts.filter(d=>d.editId!==id);save();orders=orders.filter(o=>o.id!==id);draw();say("الطلب اتمسح ✓")}
   catch(x){say(x?.code==="permission-denied"?"متمسحش. الطلب اتسلم، أو صاحب المحل لازم يحدّث الصلاحيات":"متمسحش. تأكد من النت")}
 }
 function shrink(file){
   return new Promise((ok,no)=>{const url=URL.createObjectURL(file),im=new Image();
-    im.onload=()=>{URL.revokeObjectURL(url);let side=900,q=.65,out="";
+    im.onload=()=>{URL.revokeObjectURL(url);let side=800,q=.6,out="";
       for(let n=0;n<6;n++){const k=Math.min(1,side/Math.max(im.width,im.height)),c=document.createElement("canvas");
         c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));
         const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
-        out=c.toDataURL("image/jpeg",q);if(out.length<160000)break;side=Math.round(side*.8);q=Math.max(.4,q-.07)}
+        out=c.toDataURL("image/jpeg",q);if(out.length<110000)break;side=Math.round(side*.8);q=Math.max(.4,q-.07)}
       ok(out)};
     im.onerror=()=>{URL.revokeObjectURL(url);no()};im.src=url});
 }
 async function addPics(files){
   for(const f of files){
-    if(pics.length>=4)return say("أقصى حاجة ٤ صور في الطلب");
     try{pics.push({n:nextN(),img:await shrink(f),qty:"1",note:""})}catch(_){say("الصورة دي متفتحتش");continue}
     save();redrawList();
   }
@@ -337,8 +345,15 @@ async function send(btn){
   sending=true;btn.disabled=true;say("بيتبعت…");
   try{
     const ref=F.doc(db,"shops",shop,"orders",editId||Date.now().toString(36)+Math.random().toString(36).slice(2,8));
-    const ok=await Promise.race([F.setDoc(ref,o).then(()=>true),new Promise(r=>setTimeout(()=>r(false),12000))]);
-    if(!ok)return say("النت ضعيف. استنى وبص في «طلباتي» قبل ما تبعت تاني");
+    const put=(r,v)=>Promise.race([F.setDoc(r,v).then(()=>true),new Promise(r=>setTimeout(()=>r(false),30000))]);
+    const groups=[[]];let size=0;
+    for(const x of o.pics){if(size+x.img.length>700000&&groups.at(-1).length){groups.push([]);size=0}groups.at(-1).push(x);size+=x.img.length}
+    o.pics=groups[0];o.parts=[];const stamp=Date.now().toString(36),old=partIds[ref.id]||[];
+    for(let k=1;k<groups.length;k++){const pid=ref.id+"_p"+stamp+k;say("بيبعت الصور… "+k+" من "+groups.length);
+      if(!await put(F.doc(db,"shops",shop,"orders",pid),{by:me.uid,status:"new",paidM:false,part:true,parent:ref.id,pics:groups[k]}))return say("النت ضعيف، الطلب متبعتش. جرب تاني");
+      o.parts.push(pid)}
+    if(!await put(ref,o))return say("النت ضعيف. استنى وبص في «طلباتي» قبل ما تبعت تاني");
+    for(const id of old)F.deleteDoc(F.doc(db,"shops",shop,"orders",id)).catch(()=>{});
     const was=editId;open_(null);save();tab="list";draw();scrollTo(0,0);say(was?"التعديل اتحفظ ✓":"الطلب اتأكد واتبعت ✓");
   }catch(x){say(x?.code==="permission-denied"?"التعديل متحفظش. الطلب اتسلم، أو صاحب المحل لازم يحدّث الصلاحيات":"الطلب متبعتش. تأكد من النت")}finally{sending=false;btn.disabled=false}
 }
