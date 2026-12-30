@@ -58,7 +58,7 @@ const num=v=>Number(digits(v))||0,r2=n=>Math.round(n*100)/100,money=n=>r2(n).toL
 const norm=v=>digits(String(v)).replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").toLowerCase();
 let timer;const say=t=>{const m=$("msg");m.textContent=t;m.hidden=!t;clearTimeout(timer);timer=setTimeout(()=>m.hidden=true,4000)};
 const ls=f=>{try{return f(localStorage)}catch(_){return null}};
-const shop=new URLSearchParams(location.search).get("shop")||ls(s=>s.getItem("qasr-mk-shop"));
+const shop=new URLSearchParams(location.search).get("shop")||ls(s=>s.getItem("qasr-mk-shop"))||"BhiiqtcmybQ3tRZgX66LvRds8nU2";
 if(shop)ls(s=>s.setItem("qasr-mk-shop",shop));
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 
