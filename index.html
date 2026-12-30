@@ -40,6 +40,12 @@ button.alt{background:#fff;color:#14533c;border:2px solid #a8852f}button.wide{wi
 .it{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed #e1dcca}
 .pics{width:100%;border-radius:12px;margin:6px 0;display:block}
 .add{display:block;text-align:center;border:2px dashed #a8852f;border-radius:12px;padding:14px;font-weight:700;color:#14533c;cursor:pointer;margin:10px 0 0}
+.cus{background:#fff;border:1px solid #e1dcca;border-radius:16px;overflow:hidden;margin:10px 0;box-shadow:0 3px 12px rgba(20,83,60,.10)}
+.cus>h3{margin:0;padding:6px 12px;font-size:15px;background:linear-gradient(90deg,#14533c,#1f6e51);color:#fff;border-bottom:3px solid #a8852f}
+.cus .g{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px}.cus label{margin:0;min-width:0}.cus .full,.cus #mapbox{grid-column:1/-1}.cus #mapbox:empty{display:none}
+.cus input{padding:7px 10px;margin:0;background:#f7f5ee;border-color:#e6e1cf;border-radius:10px}
+.num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#14533c;color:#fff;font-size:13px;margin-inline-end:8px}
+.bar{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bar .add{margin:0;padding:12px}.bar button.add{background:#fff;color:#14533c;border:2px dashed #a8852f}
 #msg{position:fixed;z-index:30;inset:auto 16px 16px;background:#fff;border:2px solid #a8852f;border-radius:12px;padding:10px;text-align:center}
 </style>
 </head>
@@ -174,9 +180,9 @@ function draw(fromData){
   if(mine===false){view.innerHTML=`<h2>بياناتك</h2><label>اسمك<input id="myname"></label><label>رقم موبايلك<input id="myphone" inputmode="tel" value="${esc(shownPhone(me.email))}"></label><button type="button" class="wide" id="join">ابعت طلب الانضمام</button>`;return}
   if(tab==="me"){view.innerHTML=meView();return}
   if(!mine.ok){view.innerHTML=`<h2>أهلاً ${esc(mine.name)}</h2><p>طلبك اتبعت. استنى صاحب المحل يوافق، والشاشة هتفتح لوحدها.</p>`;return}
-  const tabs=`<div class="tabs"><button type="button" data-tab="new" aria-pressed="${tab==="new"}">طلب جديد</button><button type="button" data-tab="list" aria-pressed="${tab==="list"}">طلباتي (${orders.length+drafts.length+(since?1:0)})</button></div>`;
+  const tabs=`<div class="tabs"><button type="button" data-tab="new" aria-pressed="${tab==="new"}">طلب جديد</button><button type="button" data-tab="list" aria-pressed="${tab==="list"}">طلباتي (${orders.length+[...drafts,...(since?[{editId}]:[])].filter(d=>!d.editId).length})</button></div>`;
   view.innerHTML=tabs+(tab==="new"?newView():listView());
-  if(tab==="new"){results();totals()}
+  if(tab==="new"){if(picking)results();totals()}
 }
 let mapMode="",mapBusy=false,mapNote="";
 function mapBox(){
@@ -199,30 +205,45 @@ function mapHere(){
 }
 const field=(k,l,extra="")=>`<label>${l}<input data-f="${k}" value="${esc(form[k])}" ${extra}></label>`;
 const sec=(icon,title,body)=>`<section class="sec"><h3><span class="ic">${icon}</span>${title}</h3>${body}</section>`;
+const small=(k,ph,extra="",cls="")=>`<label class="${cls}"><input data-f="${k}" value="${esc(form[k])}" placeholder="${ph}" aria-label="${ph}" ${extra}></label>`;
 function newView(){
   const left=daysLeft(since);
-  return (since?`<p><small>🕒 القايمة دي مفتوحة ومحفوظة على موبايلك. فاضل ${left===1?"يوم":left+" أيام"} وتتقفل.</small></p>`:"")
-  +sec("👤","بيانات الزبون",`${field("cust","اسم الزبون")}${field("phone","رقم موبايله",'inputmode="tel"')}${field("address","العنوان")}${field("map","لينك المكان من خرائط جوجل (لو معاك)",'dir="ltr" inputmode="'+(mapMode==="other"?"url":"none")+'" placeholder="📍 دوس هنا"')}<div id="mapbox">${mapBox()}</div><div class="two">${field("fee","تمن التوصيل",'inputmode="decimal"')}${field("note","ملاحظة")}</div>`)
-  +sec("🛍️","الأصناف",`<input id="find" placeholder="دور باسم الصنف" value="${esc(find)}"><div id="res"></div>`)
-  +sec("🧺","اللي الزبون طلبه",`<div id="cart">${cartView()}</div>`)
-  +sec("📷","صور",`<p><small>لو الزبون باعت صورة حاجة، ضيفها واكتب عايز منها كام.</small></p><div id="pics">${picsView()}</div><label class="add">+ ضيف صورة<input id="pic" type="file" accept="image/*" multiple hidden></label>`)
-  +`<div class="sum" id="sum"></div><button type="button" class="wide" id="send">✅ أكد الطلب وابعته</button><button type="button" class="alt wide" id="keep">💾 سيبها مفتوحة وابدأ قايمة تانية</button><p><small>طول ما انت ما أكدتش، تقدر تزود وتنقص براحتك.</small></p>`;
+  return (editId?`<div class="card"><b>✏️ بتعدّل طلب متأكد</b><small>التعديل مش هيوصل للمحل غير لما تدوس «احفظ التعديل».</small><button type="button" class="alt wide" id="noedit">إلغاء التعديل</button></div>`:since?`<p><small>🕒 محفوظة على موبايلك · فاضل ${left===1?"يوم":left+" أيام"}</small></p>`:"")
+  +`<section class="cus"><h3>👤 بيانات الزبون</h3><div class="g">${small("cust","👤 اسم الزبون")}${small("phone","📞 موبايله",'inputmode="tel"')}${small("address","🏠 العنوان","","full")}${small("map","📍 المكان",'dir="rtl" inputmode="'+(mapMode==="other"?"url":"none")+'"')}${small("fee","🚚 تمن التوصيل",'inputmode="decimal"')}<div id="mapbox">${mapBox()}</div>${small("note","📝 ملاحظة","","full")}</div></section>`
+  +sec("🧺","اللي الزبون طلبه",`<div id="cart">${entries()}</div>`)
+  +`<div class="sum" id="sum"></div><button type="button" class="wide" id="send">${editId?"✅ احفظ التعديل":"✅ أكد الطلب وابعته"}</button>${editId?"":`<button type="button" class="alt wide" id="keep">💾 سيبها مفتوحة وابدأ قايمة تانية</button>`}`;
 }
-const picsView=()=>pics.map((x,i)=>`<div class="card"><img class="pics" src="${esc(x.img)}" alt="صورة ${i+1}"><div class="two"><label>عايز منها كام<input data-p="${i}:qty" inputmode="numeric" value="${esc(x.qty)}"></label><label>ملاحظة<input data-p="${i}:note" value="${esc(x.note)}"></label></div><button type="button" class="x" data-pdel="${i}">✕ شيل الصورة</button></div>`).join("");
+let picking=false,editId="",editAt="";
+const nextN=()=>Math.max(0,...cart.map(l=>l.n||0),...pics.map(x=>x.n||0))+1;
+function itemCard(l,i,no){
+  const it=catalog.find(x=>x.id===l.id);if(it){l.base=it.price;l.name=it.name}
+  const warn=!it&&catalog.length?"الصنف ده مبقاش موجود، شيله":it&&!it.in?"خلصان دلوقتي":num(l.sell)<l.base?"سعر البيع أقل من سعر المحل":"";
+  return `<div class="card"><div class="line"><b><span class="num">${no}</span>${esc(l.name)}</b><button type="button" class="x" data-del="${i}" aria-label="شيل">✕</button></div><small>سعر المحل ${money(l.base)}${warn?` · <span class="bad">${warn}</span>`:""}</small>
+  <div class="two"><label>الكمية<input data-c="${i}:qty" inputmode="numeric" value="${esc(l.qty)}"></label><label>هتبيعها للزبون بـ<input data-c="${i}:sell" inputmode="decimal" value="${esc(l.sell)}"></label></div>
+  <div class="two"><button type="button" class="alt" data-step="${i}:-1">− نقص</button><button type="button" class="alt" data-step="${i}:1">+ زود</button></div></div>`;
+}
+const picCard=(x,i,no)=>`<div class="card"><div class="line"><b><span class="num">${no}</span>صورة</b><button type="button" class="x" data-pdel="${i}" aria-label="شيل الصورة">✕</button></div><img class="pics" src="${esc(x.img)}" alt="صورة ${no}"><div class="two"><label>عايز منها كام<input data-p="${i}:qty" inputmode="numeric" value="${esc(x.qty)}"></label><label>ملاحظة<input data-p="${i}:note" value="${esc(x.note)}"></label></div></div>`;
+function entries(){
+  const all=[...cart.map((l,i)=>({n:l.n||0,h:no=>itemCard(l,i,no)})),...pics.map((x,i)=>({n:x.n||0,h:no=>picCard(x,i,no)}))].sort((a,b)=>a.n-b.n);
+  const list=all.map((e,k)=>e.h(k+1)).join("");
+  if(picking)return list+`<div class="card"><div class="line"><b>اختار الصنف</b><button type="button" class="x" id="nopick">✕ اقفل</button></div><input id="find" placeholder="دور باسم الصنف" value="${esc(find)}"><div id="res"></div></div>`;
+  return list+`<p><b>${all.length?"التالي ⬅ سجّل إيه؟":"سجّل أول حاجة:"}</b></p><div class="bar"><button type="button" class="add" id="pick">🛍️ صنف</button><label class="add">📷 صورة<input id="pic" type="file" accept="image/*" multiple hidden></label></div>`;
+}
+function redrawList(){const box=$("cart");if(!box)return;box.innerHTML=entries();if(picking)results();totals()}
 
 /* القوايم المفتوحة: محفوظة على موبايل المسوق أسبوع */
 const WEEK=7*864e5;let pics=[],since=0,drafts=[];
 const daysLeft=t=>Math.max(1,Math.ceil((t+WEEK-Date.now())/864e5));
 const dkey=()=>"qasr-mk-drafts:"+me.uid;
-const hasData=()=>cart.length||pics.length||Object.values(form).some(v=>String(v).trim());
-const snapshot=()=>({since,cart,pics,form:{...form}});
+const hasData=()=>editId||cart.length||pics.length||Object.values(form).some(v=>String(v).trim());
+const snapshot=()=>({since,editId,editAt,cart,pics,form:{...form}});
 function save(){
   if(!me)return;
   if(hasData()){if(!since)since=Date.now()}else since=0;
   try{localStorage.setItem(dkey(),JSON.stringify({cur:since?snapshot():null,list:drafts}))}catch(_){say("الموبايل مليان، القايمة متحفظتش. شيل صورة")}
 }
 function open_(d){
-  since=d?.since||0;cart=d?.cart||[];pics=d?.pics||[];for(const k in form)form[k]=d?.form?.[k]||"";
+  since=d?.since||0;editId=d?.editId||"";editAt=d?.editAt||"";picking=false;cart=d?.cart||[];pics=d?.pics||[];for(const k in form)form[k]=d?.form?.[k]||"";
   find="";mapNote="";mapMode=form.map?"done":"";
 }
 function loadDrafts(){
@@ -240,6 +261,23 @@ function resume(i){
   if(hasData())drafts.unshift(snapshot());
   open_(d);tab="new";save();draw();scrollTo(0,0);
 }
+function editOrder(id){
+  const o=orders.find(x=>x.id===id);if(!o||o.status!=="new")return say("الطلب ده مينفعش يتعدل");
+  if(editId!==id){
+    if(hasData())drafts.unshift(snapshot());
+    const k=drafts.findIndex(d=>d.editId===id);
+    if(k>=0)open_(drafts.splice(k,1)[0]);
+    else{let n=0;open_({since:Date.now(),editId:id,editAt:o.at,form:{cust:o.cust,phone:o.phone,address:o.address,map:o.map||"",fee:o.fee?String(o.fee):"",note:o.note||""},
+      cart:(o.items||[]).map(l=>({n:++n,id:l.id,name:l.name,base:l.base,qty:String(l.qty),sell:String(l.sell)})),
+      pics:(o.pics||[]).map(x=>({n:++n,img:x.img,qty:String(x.qty),note:x.note||""}))})}
+  }
+  tab="new";save();draw();scrollTo(0,0);
+}
+async function removeOrder(id){
+  try{await F.deleteDoc(F.doc(db,"shops",shop,"orders",id));
+    if(editId===id)open_(null);drafts=drafts.filter(d=>d.editId!==id);save();orders=orders.filter(o=>o.id!==id);draw();say("الطلب اتمسح ✓")}
+  catch(x){say(x?.code==="permission-denied"?"متمسحش. الطلب اتسلم، أو صاحب المحل لازم يحدّث الصلاحيات":"متمسحش. تأكد من النت")}
+}
 function shrink(file){
   return new Promise((ok,no)=>{const url=URL.createObjectURL(file),im=new Image();
     im.onload=()=>{URL.revokeObjectURL(url);let side=900,q=.65,out="";
@@ -253,8 +291,8 @@ function shrink(file){
 async function addPics(files){
   for(const f of files){
     if(pics.length>=4)return say("أقصى حاجة ٤ صور في الطلب");
-    try{pics.push({img:await shrink(f),qty:"1",note:""})}catch(_){say("الصورة دي متفتحتش");continue}
-    save();const box=$("pics");if(box)box.innerHTML=picsView();
+    try{pics.push({n:nextN(),img:await shrink(f),qty:"1",note:""})}catch(_){say("الصورة دي متفتحتش");continue}
+    save();redrawList();
   }
 }
 const cartView=()=>cart.map((l,i)=>{
@@ -275,7 +313,7 @@ function listView(){
   const win=o=>(o.items||[]).reduce((a,l)=>a+l.qty*(l.sell-l.base),0),total=L=>L.reduce((a,l)=>a+num(l.qty)*num(l.sell),0);
   const due=orders.filter(o=>o.status==="done"&&!o.paidM).reduce((a,o)=>a+(Number(o.comm)||0),0);
   const line=(n,q,v)=>`<div class="it"><span>${esc(n)} × ${esc(q)}</span><b>${v===""?"":money(v)}</b></div>`;
-  const open=[...(since?[{d:snapshot(),i:-1}]:[]),...drafts.map((d,i)=>({d,i}))].map(({d,i})=>`<section class="sec"><div class="line"><b>${esc(d.form.cust||"من غير اسم")}</b><span class="pill open">مفتوحة</span></div>
+  const open=[...(since?[{d:snapshot(),i:-1}]:[]),...drafts.map((d,i)=>({d,i}))].map(({d,i})=>`<section class="sec"><div class="line"><b>${esc(d.form.cust||"من غير اسم")}</b><span class="pill open">${d.editId?"تعديل لسه متبعتش":"مفتوحة"}</span></div>
     <small>فاضل ${daysLeft(d.since)} يوم</small>${d.cart.map(l=>line(l.name,l.qty,num(l.qty)*num(l.sell))).join("")}${d.pics.length?`<small>📷 ${d.pics.length} صورة</small>`:""}
     <div class="two"><button type="button" data-resume="${i}">كمّل وعدّل</button><button type="button" class="alt" data-drop="${i}">امسحها</button></div></section>`).join("");
   return `<div class="sum"><div><span>ليك عند المحل</span><b>${money(due)} ج.م</b></div></div>${open}`+([...orders].sort((a,b)=>String(b.at).localeCompare(String(a.at))).map(o=>{
@@ -283,25 +321,26 @@ function listView(){
     return `<section class="sec"><div class="line"><b>${esc(o.cust)}</b><span class="pill ${st[1]}">${st[0]}</span></div><small>📍 ${esc(o.address)} · ${esc(String(o.at).slice(0,10))}</small>
     ${(o.items||[]).map(l=>line(l.name,l.qty,l.qty*l.sell)).join("")}${(o.pics||[]).length?`<small>📷 ${o.pics.length} صورة</small>`:""}
     <div class="it"><span>الإجمالي</span><b>${money(total(o.items||[]))} ج.م</b></div>
-    <small>${o.status==="done"?"ربحك "+money(Number(o.comm)||0)+(o.paidM?" · اتدفعلك ✓":" · لسه متدفعش"):o.status==="new"?"ربحك المتوقع "+money(win(o)):""}</small></section>`}).join("")||(open?"":"<p>لسه مبعتش طلبات.</p>"));
+    <small>${o.status==="done"?"ربحك "+money(Number(o.comm)||0)+(o.paidM?" · اتدفعلك ✓":" · لسه متدفعش"):o.status==="new"?"ربحك المتوقع "+money(win(o)):""}</small>${o.status==="new"?`<div class="two"><button type="button" data-edit="${esc(o.id)}">✏️ تعديل</button><button type="button" class="alt" data-remove="${esc(o.id)}">🗑️ حذف</button></div>`:""}</section>`}).join("")||(open?"":"<p>لسه مبعتش طلبات.</p>"));
 }
 async function send(btn){
   if(sending)return;
+  if(editId&&orders.find(x=>x.id===editId)?.status!=="new")return say("الطلب ده اتسلم أو اتمسح، مينفعش يتعدل. دوس «إلغاء التعديل»");
   if(!cart.length&&!pics.length)return say("ضيف صنف أو صورة الأول");
   if(cart.some(l=>!catalog.some(i=>i.id===l.id)))return say("فيه صنف مبقاش موجود، شيله الأول");
   for(const x of pics)if(!(num(x.qty)>0))return say("اكتب عايز كام من كل صورة");
   for(const l of cart){if(!(num(l.qty)>0))return say("اكتب كمية «"+l.name+"»");if(num(l.sell)<l.base)return say("سعر «"+l.name+"» أقل من سعر المحل")}
   if(!form.cust.trim()||!form.phone.trim()||!form.address.trim())return say("اكتب اسم الزبون ورقمه وعنوانه");
-  const o={by:me.uid,status:"new",paidM:false,at:new Date().toISOString(),cust:form.cust.trim(),phone:digits(form.phone.trim()),address:form.address.trim(),map:(/https?:\/\/\S+/.exec(form.map)||[""])[0],note:form.note.trim(),fee:r2(num(form.fee)),
+  const o={by:me.uid,status:"new",paidM:false,at:editAt||new Date().toISOString(),edited:!!editId,cust:form.cust.trim(),phone:digits(form.phone.trim()),address:form.address.trim(),map:(/https?:\/\/\S+/.exec(form.map)||[""])[0],note:form.note.trim(),fee:r2(num(form.fee)),
     items:cart.map(l=>({id:l.id,name:l.name,base:l.base,qty:num(l.qty),sell:num(l.sell)})),
     pics:pics.map(x=>({img:x.img,qty:num(x.qty),note:x.note.trim()}))};
   sending=true;btn.disabled=true;say("بيتبعت…");
   try{
-    const ref=F.doc(db,"shops",shop,"orders",Date.now().toString(36)+Math.random().toString(36).slice(2,8));
+    const ref=F.doc(db,"shops",shop,"orders",editId||Date.now().toString(36)+Math.random().toString(36).slice(2,8));
     const ok=await Promise.race([F.setDoc(ref,o).then(()=>true),new Promise(r=>setTimeout(()=>r(false),12000))]);
     if(!ok)return say("النت ضعيف. استنى وبص في «طلباتي» قبل ما تبعت تاني");
-    open_(null);save();tab="list";draw();scrollTo(0,0);say("الطلب اتأكد واتبعت ✓");
-  }catch(_){say("الطلب متبعتش. تأكد من النت")}finally{sending=false;btn.disabled=false}
+    const was=editId;open_(null);save();tab="list";draw();scrollTo(0,0);say(was?"التعديل اتحفظ ✓":"الطلب اتأكد واتبعت ✓");
+  }catch(x){say(x?.code==="permission-denied"?"التعديل متحفظش. الطلب اتسلم، أو صاحب المحل لازم يحدّث الصلاحيات":"الطلب متبعتش. تأكد من النت")}finally{sending=false;btn.disabled=false}
 }
 document.addEventListener("input",e=>{const t=e.target;
   if(t.id==="find"){find=t.value;results()}
@@ -326,11 +365,16 @@ document.addEventListener("click",async e=>{
   if(d.re)location.reload();
   if(d.mode){mode=d.mode;gate()}
   if(d.tab){tab=d.tab;draw();unpush()}
-  if(d.add){const it=catalog.find(i=>i.id===d.add);if(!it)return;const l=cart.find(x=>x.id===it.id);if(l)l.qty=String(num(l.qty)+1);else cart.push({id:it.id,name:it.name,base:it.price,qty:"1",sell:String(it.price)});save();$("cart").innerHTML=cartView();totals();say("اتضاف ✓")}
-  if(d.del!==undefined){cart.splice(Number(d.del),1);save();$("cart").innerHTML=cartView();totals()}
-  if(d.step){const [i,k]=d.step.split(":").map(Number);const q=num(cart[i].qty)+k;if(q<=0)cart.splice(i,1);else cart[i].qty=String(q);save();$("cart").innerHTML=cartView();totals()}
-  if(d.pdel!==undefined){pics.splice(Number(d.pdel),1);save();$("pics").innerHTML=picsView()}
+  if(d.add){const it=catalog.find(i=>i.id===d.add);if(!it)return;const l=cart.find(x=>x.id===it.id);if(l)l.qty=String(num(l.qty)+1);else cart.push({n:nextN(),id:it.id,name:it.name,base:it.price,qty:"1",sell:String(it.price)});picking=false;find="";save();redrawList();say("اتضاف ✓")}
+  if(d.del!==undefined){cart.splice(Number(d.del),1);save();redrawList()}
+  if(d.step){const [i,k]=d.step.split(":").map(Number);const q=num(cart[i].qty)+k;if(q<=0)cart.splice(i,1);else cart[i].qty=String(q);save();redrawList()}
+  if(d.pdel!==undefined){pics.splice(Number(d.pdel),1);save();redrawList()}
   if(b.id==="keep")keep();
+  if(b.id==="pick"){picking=true;redrawList()}
+  if(b.id==="nopick"){picking=false;find="";redrawList()}
+  if(b.id==="noedit"){open_(null);save();tab="list";draw();scrollTo(0,0)}
+  if(d.edit)editOrder(d.edit);
+  if(d.remove){if(b.dataset.sure)removeOrder(d.remove);else{b.dataset.sure="1";b.textContent="دوس تاني للحذف"}}
   if(d.resume!==undefined){const i=Number(d.resume);if(i<0){tab="new";draw();scrollTo(0,0)}else resume(i)}
   if(d.drop!==undefined){if(b.dataset.sure){const i=Number(d.drop);if(i<0)open_(null);else drafts.splice(i,1);save();draw()}else{b.dataset.sure="1";b.textContent="دوس تاني للتأكيد"}}
   if(b.id==="send")send(b);
